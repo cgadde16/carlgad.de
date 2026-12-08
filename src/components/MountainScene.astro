@@ -70,6 +70,45 @@ import Road from './Road.astro';
 
 <script>
   import { startWind } from '../scripts/wind';
+
+  // Safari (2026-12-08): the user saw the ridges drawn only up to a hard vertical edge, the rest of the
+  // range missing. The ridge paths run from scene x -1100 to 2540, so with the default filter region (110% of
+  // each path) the mist blur works on a buffer of roughly 9000 device px on a Retina Mac, almost all of it off
+  // screen. WebKit is known to mishandle large and partly off-screen filter regions. Here the blur only covers
+  // the part of the ridges that is on screen (plus a margin so its fade stays off screen). Without JS the
+  // filter keeps its default region.
+  function fitMist(svg: SVGSVGElement) {
+    const mist = svg.querySelector<SVGFilterElement>('#mist');
+    const ridges = [...svg.querySelectorAll<SVGPathElement>('path[filter="url(#mist)"]')];
+    if (!mist || !ridges.length) return;
+    const PAD = 12; // scene units, more than 3x the blur's stdDeviation (2.2)
+    let rx0 = Infinity, rx1 = -Infinity, ry0 = Infinity, ry1 = -Infinity;
+    for (const r of ridges) {
+      const b = r.getBBox();
+      rx0 = Math.min(rx0, b.x);
+      rx1 = Math.max(rx1, b.x + b.width);
+      ry0 = Math.min(ry0, b.y);
+      ry1 = Math.max(ry1, b.y + b.height);
+    }
+    const fit = () => {
+      const ctm = svg.getScreenCTM();
+      if (!ctm) return;
+      const inv = ctm.inverse();
+      const x0 = Math.max(rx0, new DOMPoint(0, 0).matrixTransform(inv).x) - PAD;
+      const x1 = Math.min(rx1, new DOMPoint(document.documentElement.clientWidth, 0).matrixTransform(inv).x) + PAD;
+      mist.setAttribute('filterUnits', 'userSpaceOnUse');
+      mist.setAttribute('x', x0.toFixed(1));
+      mist.setAttribute('y', (ry0 - PAD).toFixed(1));
+      mist.setAttribute('width', (x1 - x0).toFixed(1));
+      mist.setAttribute('height', (ry1 - ry0 + 2 * PAD).toFixed(1));
+    };
+    fit();
+    window.addEventListener('resize', fit);
+  }
+
   const scene = document.querySelector<SVGSVGElement>('svg.scene');
-  if (scene) startWind(scene);
+  if (scene) {
+    fitMist(scene);
+    startWind(scene);
+  }
 </script>
